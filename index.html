@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulso con senoides</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@600&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: instrumento de estudio, sin texto de más.
+   IDEA: tablero de laboratorio: osciloscopio arriba, dos analizadores de espectro abajo.
+   PICTURE: la suma sobre el pulso ideal; Aₙ y Cₙ en la misma escala, lado a lado.
+   COLOUR and TYPE: blanco, tinta, un azul de acento, gris para lo ideal y lo que falta. Inter.
+   LAYOUT: una pantalla sin scroll: barra con título y dos perillas, señal a lo ancho, dos espectros abajo. */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1419);--ink:light-dark(#14181f,#e8ecf1);--mute:light-dark(#5b6573,#9aa5b4);
+--line:light-dark(#e3e7ec,#26303b);--accent:light-dark(#1f6feb,#5b9dff);--ghost:light-dark(#9aa3ae,#6b7684)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;overflow:hidden}
+.app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr) minmax(0,1fr);gap:10px;padding:12px max(2vw,12px)}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 28px}
+h1{font-size:20px;line-height:1.1;margin:0;font-weight:700;margin-right:auto}
+.knob{display:flex;align-items:center;gap:10px}
+.knob label{font-weight:600;white-space:nowrap}
+.knob b{display:inline-block;min-width:3.2em;text-align:right;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:clamp(120px,16vw,220px);height:24px;accent-color:var(--accent);margin:0}
+input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.panel{position:relative;border:1px solid var(--line);border-radius:10px;min-height:0}
+.panel h2{position:absolute;top:6px;left:12px;margin:0;font-size:13px;font-weight:600;color:var(--mute);pointer-events:none}
+.panel svg{position:absolute;inset:0;width:100%;height:100%}
+.row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;min-height:0}
+@media(max-width:700px){
+  body{overflow:auto}
+  .app{height:auto;grid-template-rows:auto 260px auto}
+  .row{grid-template-columns:minmax(0,1fr)}
+  .row .panel{height:220px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1>Armando un tren de pulsos con senoides</h1>
+    <div class="knob"><label for="n">Armónicas N</label><input id="n" type="range" min="0" max="40" step="1" value="1"><b id="nv">1</b></div>
+    <div class="knob"><label for="ct">Ciclo de trabajo</label><input id="ct" type="range" min="5" max="95" step="5" value="25"><b id="ctv">25 %</b></div>
+  </header>
+  <section class="panel" id="pt"><h2>Señal en el tiempo</h2><svg id="s1" role="img" aria-label="Suma parcial comparada con el tren de pulsos ideal"></svg></section>
+  <div class="row">
+    <section class="panel" id="pa"><h2>Aₙ: amplitud de cada senoide (n ≥ 0)</h2><svg id="s2" role="img" aria-label="Amplitudes A sub n"></svg></section>
+    <section class="panel" id="pc"><h2>|Cₙ|: serie compleja (n negativos y positivos)</h2><svg id="s3" role="img" aria-label="Coeficientes C sub n"></svg></section>
+  </div>
+</div>
+<script>
+{
+const $ = id => document.getElementById(id);
+const nI = $('n'), ctI = $('ct');
+const M = 40, V = 20;
+const sinc = x => Math.abs(x) < 1e-12 ? 1 : Math.sin(Math.PI * x) / (Math.PI * x);
+const C = (n, ct) => ct * sinc(n * ct);
+const A = (n, ct) => n === 0 ? ct : 2 * Math.abs(C(n, ct));
+const fmt = v => v.toLocaleString('es-AR', {minimumFractionDigits: 3, maximumFractionDigits: 3});
+
+function sumAt(t, N, ct) {
+  let s = ct;
+  for (let n = 1; n <= N; n++) s += 2 * C(n, ct) * Math.cos(2 * Math.PI * n * t);
+  return s;
+}
+const ideal = (t, ct) => Math.abs(((t % 1) + 1.5) % 1 - 0.5) <= ct / 2 ? 1 : 0;
+
+function drawTime() {
+  const s = $('s1'), W = s.clientWidth, H = s.clientHeight;
+  if (!W || !H) return;
+  const N = +nI.value, ct = ctI.value / 100;
+  const L = 36, R = 12, T = 26, B = 22, t0 = -1.25, t1 = 1.25, lo = -0.3, hi = 1.3;
+  const x = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const y = v => T + (hi - v) / (hi - lo) * (H - T - B);
+  const k = Math.max(400, Math.round(W * 1.5));
+  let pS = '', pI = '';
+  for (let i = 0; i <= k; i++) { const t = t0 + (t1 - t0) * i / k; pS += (i ? 'L' : 'M') + x(t).toFixed(1) + ',' + y(sumAt(t, N, ct)).toFixed(1); }
+  for (let i = 0; i <= 2 * k; i++) { const t = t0 + (t1 - t0) * i / (2 * k); pI += (i ? 'L' : 'M') + x(t).toFixed(1) + ',' + y(ideal(t, ct)).toFixed(1); }
+  const grid = [0, 0.5, 1].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${v.toLocaleString('es-AR')}</text>`).join('');
+  const ticks = [-1, 0, 1].map(v => `<text x="${x(v)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${v === 0 ? '0' : (v > 0 ? 'T' : '−T')}</text>`).join('');
+  s.innerHTML = grid + ticks +
+    `<path d="${pI}" fill="none" stroke="var(--ghost)" stroke-width="1.8" stroke-dasharray="6 5"/>` +
+    `<path d="${pS}" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linejoin="round"/>`;
+}
+
+function bars(s, nMin, nMax, val, N, ct, top, zeros, env, note) {
+  const W = s.clientWidth, H = s.clientHeight;
+  if (!W || !H) return;
+  const L = 40, R = 10, T = 46, B = 22, count = nMax - nMin + 1;
+  const x = n => L + (n - nMin + 0.5) / count * (W - L - R);
+  const y = v => T + (1 - v / top) * (H - T - B);
+  const bw = Math.max(1.5, (W - L - R) / count * 0.6);
+  let out = '';
+  [0, ct, 2 * ct].forEach(v => { out += `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--mute)">${v.toLocaleString('es-AR', {maximumFractionDigits: 2})}</text>`; });
+  zeros.forEach(z => { if (z >= nMin && z <= nMax) out += `<line x1="${x(z)}" x2="${x(z)}" y1="${T - 4}" y2="${y(0)}" stroke="var(--ink)" stroke-dasharray="3 3" opacity=".45"/><text x="${x(z)}" y="${T - 7}" text-anchor="middle" font-size="11" fill="var(--mute)">${z < 0 ? '−' : ''}1/t₀</text>`; });
+  for (let n = nMin; n <= nMax; n++) {
+    const v = val(n, ct), on = Math.abs(n) <= N;
+    out += `<rect x="${(x(n) - bw / 2).toFixed(1)}" y="${y(v).toFixed(1)}" width="${bw.toFixed(1)}" height="${Math.max(0, y(0) - y(v)).toFixed(1)}" rx="1" fill="${on ? 'var(--accent)' : 'var(--ghost)'}" opacity="${on ? 1 : .4}"><title>n = ${n}: ${fmt(v)}</title></rect>`;
+  }
+  if (env) {
+    let pe = '';
+    const ks = Math.max(300, Math.round(W * 1.2));
+    for (let i = 0; i <= ks; i++) { const f = nMin + (nMax - nMin) * i / ks; pe += (i ? 'L' : 'M') + x(f).toFixed(1) + ',' + y(env(f, ct)).toFixed(1); }
+    out += `<path d="${pe}" fill="none" stroke="var(--ink)" stroke-width="1.2" stroke-dasharray="4 4" opacity=".4"/>`;
+  }
+  if (note) {
+    const z = zeros[zeros.length - 1], zx = x(z), reached = N >= z - 1e-9;
+    const yl = T + (H - T - B) * 0.42, right = zx + 150 < W - R;
+    const tx = right ? zx + 46 : zx - 46, ty = yl - 22;
+    const ax = right ? zx + 4 : zx - 4;
+    const c = reached ? 'var(--accent)' : 'var(--mute)';
+    out += `<path d="M${tx + (right ? -4 : 4)},${ty + 6} Q${(tx + ax) / 2},${ty + 2} ${ax},${yl}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>` +
+      `<path d="M${ax + (right ? 9 : -9)},${yl - 4} L${ax},${yl} L${ax + (right ? 8 : -8)},${yl + 6}" fill="none" stroke="${c}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>` +
+      `<text x="${tx}" y="${ty}" text-anchor="${right ? 'start' : 'end'}" font-family="Caveat, cursive" font-size="22" font-weight="600" fill="${c}">${reached ? '¡con esto alcanza!' : 'hasta acá alcanza'}</text>`;
+  }
+  const step = W < 420 ? 10 : 5;
+  for (let n = Math.ceil(nMin / step) * step; n <= nMax; n += step)
+    out += `<text x="${x(n)}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--mute)">${n === 0 ? '0' : (n < 0 ? '−' : '') + Math.abs(n) + 'f₀'}</text>`;
+  s.innerHTML = out;
+}
+
+function render() {
+  const N = +nI.value, ct = ctI.value / 100, z = 1 / ct;
+  $('nv').textContent = N;
+  $('ctv').textContent = ctI.value + ' %';
+  const top = 2 * ct * 1.06;
+  drawTime();
+  bars($('s2'), 0, V, A, N, ct, top, [z], null, true);
+  bars($('s3'), -V, V, (n, c) => Math.abs(C(n, c)), N, ct, top, [-z, z], (f, c) => Math.abs(C(f, c)), false);
+}
+nI.addEventListener('input', render);
+ctI.addEventListener('input', render);
+const ro = new ResizeObserver(render);
+['pt', 'pa', 'pc'].forEach(id => ro.observe($(id)));
+render();
+}
+</script>
+</body>
+</html>
